@@ -407,6 +407,15 @@ docker-compose exec orchestrator alembic downgrade -1
 - Database read replicas for API performance
 - Redis clustering for session management
 
+
+### Visuals ( In Progress )
+- Workflow details 
+<img width="1470" height="956" alt="agentic-orchestrator" src="https://github.com/user-attachments/assets/6033bd28-5c97-48a0-a97a-faa2508555af" />
+
+- Workflows
+<img width="1466" height="956" alt="agentic-orchestrator_2" src="https://github.com/user-attachments/assets/0f9a52d2-3fe2-4b55-b7a4-90b9f15cb488" />
+
+
 ## 🤝 Contributing
 
 1. Fork the repository
@@ -434,7 +443,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - ✅ Human-in-the-loop support
 - ✅ API management
 
-### Phase 2 (Next)
+### Phase 2 (Partially done)
 - 🔄 Visual workflow builder
 - 🔄 Advanced error handling
 - 🔄 Workflow templates marketplace
