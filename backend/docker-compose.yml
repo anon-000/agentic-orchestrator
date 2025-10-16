@@ -1,0 +1,190 @@
+version: "3.8"
+services:
+  zookeeper:
+    image: bitnamilegacy/zookeeper:latest  # Changed from bitnami/zookeeper:latest
+    environment:
+      - ALLOW_ANONYMOUS_LOGIN=yes
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0 # Changed from bitnami/kafka:latest
+    environment:
+      - KAFKA_BROKER_ID=1
+      - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=orchestrator
+      - POSTGRES_PASSWORD=orchestrator
+      - POSTGRES_DB=orchestrator
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  adminer:
+    image: adminer:4.8.1
+    ports:
+      - "8081:8080"
+    environment:
+      - ADMINER_DEFAULT_SERVER=postgres
+      - ADMINER_DEFAULT_USERNAME=orchestrator
+      - ADMINER_DEFAULT_PASSWORD=orchestrator
+    depends_on:
+      - postgres
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=minio
+      - MINIO_ROOT_PASSWORD=minio123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  orchestrator:
+    build: ./services/orchestrator
+    container_name: orchestrator
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - DATABASE_URL=postgresql+asyncpg://orchestrator:orchestrator@postgres:5432/orchestrator
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - kafka
+      - postgres
+      - redis
+      - minio
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./services/orchestrator/alembic:/app/alembic
+    restart: unless-stopped
+
+  email-worker:
+    build: ./services/email-worker
+    container_name: email-worker
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CONSUME_TOPIC=task.requested
+      - PRODUCE_TOPIC=task.completed
+      - CONSUMER_GROUP=email-worker-group
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - FROM_EMAIL=${FROM_EMAIL}
+    depends_on:
+      - kafka
+    restart: on-failure
+
+  crm-worker:
+    build: ./services/crm-worker
+    container_name: crm-worker
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CONSUME_TOPIC=task.requested
+      - PRODUCE_TOPIC=task.completed
+      - CONSUMER_GROUP=crm-worker-group
+    depends_on:
+      - kafka
+    restart: on-failure
+
+  scheduler-worker:
+    build: ./services/scheduler-worker
+    container_name: scheduler-worker
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CONSUME_TOPIC=task.requested
+      - PRODUCE_TOPIC=task.completed
+      - CONSUMER_GROUP=scheduler-worker-group
+    depends_on:
+      - kafka
+    restart: on-failure
+
+  agent-runtime:
+    build: ./services/agent-runtime
+    container_name: agent-runtime
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    depends_on:
+      - kafka
+
+  agentic-worker:
+    build: ./services/agentic-worker
+    container_name: agentic-worker
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CONSUME_TOPIC=agentic.task.requested
+      - PRODUCE_TOPIC=agentic.task.completed
+      - CONSUMER_GROUP=agentic-worker-group
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_MODEL=qwen2:7b
+    depends_on:
+      - kafka
+    restart: on-failure
+
+  api-dashboard:
+    build: ./services/api-dashboard
+    container_name: api-dashboard
+    env_file: .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://orchestrator:orchestrator@postgres:5432/orchestrator
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    ports:
+      - "8080:8000"
+    depends_on:
+      - kafka
+      - postgres
+
+  api-call-worker:
+    build: ./services/api-call-worker
+    container_name: api-call-worker
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CONSUME_TOPIC=task.requested
+      - PRODUCE_TOPIC=task.completed
+      - CONSUMER_GROUP=api-call-worker-group
+      - DEFAULT_TIMEOUT_SECONDS=30
+    depends_on:
+      - kafka
+    restart: on-failure
+
+  webhook-listener:
+    build: ./services/webhook-listener
+    container_name: webhook-listener
+    env_file: .env
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    ports:
+      - "8082:8000"
+    depends_on:
+      - kafka
+    restart: on-failure
+
+volumes:
+  pgdata:
+  minio_data:
